@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Color Tools v2 — OKLCH Picker</title>
+  <style>
+    :root {
+      --bg: #12141a;
+      --surface: #1a1d26;
+      --border: #2a2f3c;
+      --text: #e8eaf0;
+      --muted: #8b92a5;
+      --accent: #7c9cff;
+      --disc-size: min(72vw, 340px);
+      --check-a: #1e2230;
+      --check-b: #161922;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: flex;
+      justify-content: center;
+      padding: 1.25rem 1rem 2.5rem;
+    }
+
+    .app {
+      width: min(100%, 420px);
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    header {
+      text-align: center;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    header p {
+      margin: 0.35rem 0 0;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .picker {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.25rem 1.1rem 1.35rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .disc-shell {
+      position: relative;
+      width: var(--disc-size);
+      height: var(--disc-size);
+      border-radius: 50%;
+      /* Checkerboard so OOG holes read clearly */
+      background-color: var(--check-a);
+      background-image:
+        linear-gradient(45deg, var(--check-b) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--check-b) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--check-b) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--check-b) 75%);
+      background-size: 14px 14px;
+      background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+      box-shadow:
+        0 0 0 1px var(--border),
+        0 12px 40px rgba(0, 0, 0, 0.35);
+      touch-action: none;
+      user-select: none;
+      cursor: crosshair;
+    }
+
+    .disc-shell canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+    }
+
+    .l-block {
+      width: 100%;
+      max-width: var(--disc-size);
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+
+    .l-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .l-row strong {
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #000 0%, #888 50%, #fff 100%);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--text);
+      border: 2px solid var(--bg);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--text);
+      border: 2px solid var(--bg);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    }
+
+    .preview {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 72px 1fr;
+      gap: 0.85rem;
+      align-items: stretch;
+    }
+
+    .swatch {
+      width: 72px;
+      height: 72px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+      background-color: var(--check-a);
+      background-image:
+        linear-gradient(45deg, var(--check-b) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--check-b) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--check-b) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--check-b) 75%);
+      background-size: 10px 10px;
+      background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+      transition: transform 0.12s ease;
+    }
+
+    .swatch:hover {
+      transform: scale(1.03);
+    }
+
+    .swatch:active {
+      transform: scale(0.98);
+    }
+
+    .swatch::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--swatch, #808080);
+      border-radius: inherit;
+    }
+
+    .swatch.copied::before {
+      content: "Copied";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      display: grid;
+      place-items: center;
+      background: rgba(0, 0, 0, 0.55);
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 600;
+      border-radius: inherit;
+    }
+
+    .readouts {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      min-width: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .readout {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+      min-width: 0;
+    }
+
+    .readout label {
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .readout code,
+    .readout input {
+      font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Consolas, monospace;
+      font-size: 0.8rem;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.35rem 0.5rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .readout input {
+      width: 100%;
+      color: var(--text);
+      outline: none;
+    }
+
+    .readout input:focus {
+      border-color: var(--accent);
+    }
+
+    .hint {
+      font-size: 0.7rem;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.4;
+      max-width: 28rem;
+      margin: 0 auto;
+    }
+
+    .gamut-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.7rem;
+      color: var(--muted);
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .gamut-pill.in {
+      color: #8fd6a8;
+      border-color: #2d4a38;
+    }
+
+    .gamut-pill.out {
+      color: #e0a878;
+      border-color: #4a3a28;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>OKLCH polar picker</h1>
+      <p>Chroma × hue on the disc · lightness slices below</p>
+    </header>
+
+    <div class="picker">
+      <div class="disc-shell" id="discShell" aria-label="OKLCH chroma-hue disc">
+        <canvas id="disc" width="320" height="320"></canvas>
+      </div>
+
+      <div class="l-block">
+        <div class="l-row">
+          <span>Lightness</span>
+          <strong id="lValue">0.70</strong>
+        </div>
+        <input
+          type="range"
+          id="lightness"
+          min="0"
+          max="1"
+          step="0.001"
+          value="0.7"
+          aria-label="Lightness"
+        />
+      </div>
+
+      <div class="preview">
+        <div
+          class="swatch"
+          id="swatch"
+          title="Click to copy hex"
+          role="button"
+          tabindex="0"
+          aria-label="Color swatch, click to copy hex"
+        ></div>
+        <div class="readouts">
+          <div class="readout">
+            <label>oklch</label>
+            <code id="oklchOut">oklch(0.7 0.12 250)</code>
+          </div>
+          <div class="readout">
+            <label>hex (paste to set)</label>
+            <input id="hexInput" type="text" spellcheck="false" autocomplete="off" aria-label="Hex color" />
+          </div>
+          <div class="readout">
+            <label>rgb</label>
+            <code id="rgbOut">rgb(0, 0, 0)</code>
+          </div>
+        </div>
+      </div>
+
+      <span class="gamut-pill in" id="gamutPill">in sRGB</span>
+    </div>
+
+    <p class="hint">
+      Drag the disc for chroma (radius) and hue (angle). Scrub lightness to change the slice.
+      Transparent regions are out of sRGB gamut. Click the swatch to copy hex.
+    </p>
+  </div>
+
+  <script type="module">
+    import {
+      converter,
+      clampChroma,
+      formatHex,
+      parse,
+      inGamut,
+    } from "https://cdn.jsdelivr.net/npm/culori@4.0.1/+esm";
+
+    // Fixed draw radius in OKLCH chroma units (disc edge ≈ this C)
+    const C_MAX_DISPLAY = 0.4;
+
+    const toRgb = converter("rgb");
+    const toOklch = converter("oklch");
+    const rgbInGamut = inGamut("rgb");
+
+    const canvas = document.getElementById("disc");
+    const shell = document.getElementById("discShell");
+    const ctx = canvas.getContext("2d", { willReadFrequently: false });
+    const lSlider = document.getElementById("lightness");
+    const lValueEl = document.getElementById("lValue");
+    const swatch = document.getElementById("swatch");
+    const oklchOut = document.getElementById("oklchOut");
+    const hexInput = document.getElementById("hexInput");
+    const rgbOut = document.getElementById("rgbOut");
+    const gamutPill = document.getElementById("gamutPill");
+
+    /** @type {{ L: number, C: number, H: number }} */
+    const state = {
+      L: 0.7,
+      C: 0.12,
+      H: 250,
+    };
+
+    let cssSize = 320;
+    let dpr = 1;
+    let pointerId = null;
+    let discDirty = true;
+    let rafId = 0;
+    // Cached disc bitmap so cursor redraws are cheap
+    let discBitmap = null;
+
+    function clamp(n, lo, hi) {
+      return Math.min(hi, Math.max(lo, n));
+    }
+
+    function formatL(L) {
+      return L.toFixed(3).replace(/0+$/, "").replace(/\.$/, "") || "0";
+    }
+
+    function formatC(C) {
+      if (C < 0.0005) return "0";
+      return C.toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
+    }
+
+    function formatH(H) {
+      const h = ((H % 360) + 360) % 360;
+      return h.toFixed(1).replace(/\.0$/, "");
+    }
+
+    function oklchColor(L, C, H) {
+      return { mode: "oklch", l: L, c: C, h: H };
+    }
+
+    /** Max in-gamut chroma for this L/H (sRGB). */
+    function maxInGamutChroma(L, H) {
+      if (L <= 0 || L >= 1) return 0;
+      // clampChroma(color, chromaMode, rgbGamut) — clamp in OKLCH toward sRGB
+      const clamped = clampChroma(
+        oklchColor(L, C_MAX_DISPLAY * 1.25, H),
+        "oklch",
+        "rgb"
+      );
+      return clamped && typeof clamped.c === "number" ? Math.max(0, clamped.c) : 0;
+    }
+
+    function ensureInGamutC() {
+      const maxC = maxInGamutChroma(state.L, state.H);
+      if (state.C > maxC) state.C = maxC;
+    }
+
+    // Cap internal resolution so L scrub stays interactive (CSS scales the canvas)
+    const MAX_INTERNAL = 300;
+
+    function resizeCanvas() {
+      const rect = shell.getBoundingClientRect();
+      cssSize = Math.max(1, Math.round(rect.width));
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const px = Math.min(Math.round(cssSize * dpr), MAX_INTERNAL);
+      if (canvas.width !== px || canvas.height !== px) {
+        canvas.width = px;
+        canvas.height = px;
+        discDirty = true;
+      }
+    }
+
+    /**
+     * Render constant-L OKLCH slice into ImageData.
+     * Outside circle + out-of-gamut → transparent (alpha 0).
+     */
+    function renderDiscBitmap(L) {
+      const size = canvas.width;
+      const img = ctx.createImageData(size, size);
+      const data = img.data;
+      const cx = (size - 1) / 2;
+      const cy = (size - 1) / 2;
+      const rMax = size / 2 - 0.5;
+
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const dx = x - cx;
+          const dy = y - cy;
+          const r = Math.hypot(dx, dy);
+          const i = (y * size + x) * 4;
+
+          if (r > rMax) {
+            data[i + 3] = 0;
+            continue;
+          }
+
+          const C = (r / rMax) * C_MAX_DISPLAY;
+          // atan2(dy, dx): 0° = east, CCW positive → convert to CSS/color hue
+          // Screen y grows downward; flip so hue increases CCW as expected
+          let H = (Math.atan2(-dy, dx) * 180) / Math.PI;
+          if (H < 0) H += 360;
+
+          const rgb = toRgb(oklchColor(L, C, H));
+          if (
+            !rgb ||
+            rgb.r < 0 ||
+            rgb.r > 1 ||
+            rgb.g < 0 ||
+            rgb.g > 1 ||
+            rgb.b < 0 ||
+            rgb.b > 1
+          ) {
+            data[i + 3] = 0;
+            continue;
+          }
+
+          data[i] = Math.round(rgb.r * 255);
+          data[i + 1] = Math.round(rgb.g * 255);
+          data[i + 2] = Math.round(rgb.b * 255);
+          data[i + 3] = 255;
+        }
+      }
+
+      return img;
+    }
+
+    function polarToCanvas(C, H) {
+      const size = canvas.width;
+      const cx = size / 2;
+      const cy = size / 2;
+      const rMax = size / 2 - 0.5;
+      const r = (clamp(C, 0, C_MAX_DISPLAY) / C_MAX_DISPLAY) * rMax;
+      const rad = (H * Math.PI) / 180;
+      // Match render mapping: x = cos, y = -sin (screen)
+      return {
+        x: cx + r * Math.cos(rad),
+        y: cy - r * Math.sin(rad),
+      };
+    }
+
+    function eventToCH(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const x = ((clientX - rect.left) / rect.width) * canvas.width;
+      const y = ((clientY - rect.top) / rect.height) * canvas.height;
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2;
+      const dx = x - cx;
+      const dy = y - cy;
+      const rMax = canvas.width / 2 - 0.5;
+      const r = Math.min(Math.hypot(dx, dy), rMax);
+      let C = (r / rMax) * C_MAX_DISPLAY;
+      let H = (Math.atan2(-dy, dx) * 180) / Math.PI;
+      if (H < 0) H += 360;
+
+      // Prefer in-gamut: clamp C for this H at current L
+      const maxC = maxInGamutChroma(state.L, H);
+      if (C > maxC) C = maxC;
+
+      return { C, H };
+    }
+
+    function drawCursor() {
+      const { x, y } = polarToCanvas(state.C, state.H);
+      const scale = canvas.width / cssSize;
+      const rOuter = 9 * scale;
+      const rInner = 3.5 * scale;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, rOuter, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(255,255,255,0.95)";
+      ctx.lineWidth = 2 * scale;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(x, y, rOuter + 1.5 * scale, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(0,0,0,0.55)";
+      ctx.lineWidth = 1.25 * scale;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(x, y, rInner, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.5)";
+      ctx.lineWidth = 1 * scale;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function paint() {
+      if (discDirty || !discBitmap) {
+        discBitmap = renderDiscBitmap(state.L);
+        discDirty = false;
+      }
+      ctx.putImageData(discBitmap, 0, 0);
+      drawCursor();
+    }
+
+    function schedulePaint() {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        paint();
+      });
+    }
+
+    function currentCssColor() {
+      const col = oklchColor(state.L, state.C, state.H);
+      // Display color: use clamped-to-sRGB for CSS if needed
+      const safe = rgbInGamut(col) ? col : clampChroma(col, "oklch", "rgb");
+      try {
+        return formatHex(safe) || "#808080";
+      } catch {
+        return "#808080";
+      }
+    }
+
+    function updateReadouts() {
+      const col = oklchColor(state.L, state.C, state.H);
+      const inG = rgbInGamut(col);
+
+      lValueEl.textContent = formatL(state.L);
+      lSlider.value = String(state.L);
+
+      oklchOut.textContent = `oklch(${formatL(state.L)} ${formatC(state.C)} ${formatH(state.H)})`;
+
+      const hex = currentCssColor();
+      if (document.activeElement !== hexInput) {
+        hexInput.value = hex;
+      }
+
+      const rgb = toRgb(inG ? col : clampChroma(col, "oklch", "rgb"));
+      if (rgb) {
+        const R = Math.round(clamp(rgb.r, 0, 1) * 255);
+        const G = Math.round(clamp(rgb.g, 0, 1) * 255);
+        const B = Math.round(clamp(rgb.b, 0, 1) * 255);
+        rgbOut.textContent = `rgb(${R}, ${G}, ${B})`;
+      }
+
+      swatch.style.setProperty("--swatch", hex);
+
+      gamutPill.textContent = inG ? "in sRGB" : "clamped to sRGB";
+      gamutPill.classList.toggle("in", inG);
+      gamutPill.classList.toggle("out", !inG);
+    }
+
+    function setFromLHCH({ L, C, H }, { redrawDisc = false } = {}) {
+      if (L != null) state.L = clamp(L, 0, 1);
+      if (H != null) state.H = ((H % 360) + 360) % 360;
+      if (C != null) state.C = Math.max(0, C);
+      ensureInGamutC();
+      if (redrawDisc) discDirty = true;
+      updateReadouts();
+      schedulePaint();
+    }
+
+    // ——— Interactions ———
+
+    function onPointerDown(e) {
+      e.preventDefault();
+      pointerId = e.pointerId;
+      shell.setPointerCapture(pointerId);
+      const { C, H } = eventToCH(e.clientX, e.clientY);
+      setFromLHCH({ C, H });
+    }
+
+    function onPointerMove(e) {
+      if (pointerId == null || e.pointerId !== pointerId) return;
+      e.preventDefault();
+      const { C, H } = eventToCH(e.clientX, e.clientY);
+      setFromLHCH({ C, H });
+    }
+
+    function onPointerUp(e) {
+      if (pointerId == null || e.pointerId !== pointerId) return;
+      pointerId = null;
+      try {
+        shell.releasePointerCapture(e.pointerId);
+      } catch {
+        /* already released */
+      }
+    }
+
+    shell.addEventListener("pointerdown", onPointerDown);
+    shell.addEventListener("pointermove", onPointerMove);
+    shell.addEventListener("pointerup", onPointerUp);
+    shell.addEventListener("pointercancel", onPointerUp);
+
+    lSlider.addEventListener("input", () => {
+      const L = Number(lSlider.value);
+      setFromLHCH({ L }, { redrawDisc: true });
+    });
+
+    hexInput.addEventListener("change", applyHexInput);
+    hexInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyHexInput();
+        hexInput.blur();
+      }
+    });
+
+    function applyHexInput() {
+      const raw = hexInput.value.trim();
+      if (!raw) return;
+      const parsed = parse(raw.startsWith("#") || /^[0-9a-f]{3,8}$/i.test(raw) ? (raw.startsWith("#") ? raw : `#${raw}`) : raw);
+      if (!parsed) {
+        updateReadouts();
+        return;
+      }
+      const oklch = toOklch(parsed);
+      if (!oklch) {
+        updateReadouts();
+        return;
+      }
+      setFromLHCH(
+        {
+          L: oklch.l ?? 0,
+          C: oklch.c ?? 0,
+          H: oklch.h ?? 0,
+        },
+        { redrawDisc: true }
+      );
+    }
+
+    async function copyHex() {
+      const hex = currentCssColor();
+      try {
+        await navigator.clipboard.writeText(hex);
+      } catch {
+        // Fallback
+        hexInput.select();
+        document.execCommand("copy");
+      }
+      swatch.classList.add("copied");
+      setTimeout(() => swatch.classList.remove("copied"), 700);
+    }
+
+    swatch.addEventListener("click", copyHex);
+    swatch.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        copyHex();
+      }
+    });
+
+    // Resize
+    const ro = new ResizeObserver(() => {
+      resizeCanvas();
+      schedulePaint();
+    });
+    ro.observe(shell);
+
+    // Init
+    resizeCanvas();
+    ensureInGamutC();
+    updateReadouts();
+    paint();
+  </script>
+</body>
+</html>

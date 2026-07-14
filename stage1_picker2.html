@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Color Tools v2 — Hue Wheel Picker</title>
+  <style>
+    :root {
+      --bg: #12141a;
+      --surface: #1a1d26;
+      --surface-2: #151820;
+      --border: #2a2f3c;
+      --text: #e8eaf0;
+      --muted: #8b92a5;
+      --accent: #7c9cff;
+      --radius: 12px;
+      --check-a: #1e2230;
+      --check-b: #161922;
+      --pad: max(0.5rem, env(safe-area-inset-top)) max(0.6rem, env(safe-area-inset-right))
+        max(0.5rem, env(safe-area-inset-bottom)) max(0.6rem, env(safe-area-inset-left));
+      --ctrl-h: 10px;
+      --thumb: 16px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: flex;
+      justify-content: center;
+      /* dvh handles mobile browser chrome better than % */
+      height: 100dvh;
+      max-height: 100dvh;
+      padding: var(--pad);
+    }
+
+    .app {
+      width: min(100%, 400px);
+      height: 100%;
+      max-height: 100%;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .card {
+      flex: 1;
+      min-height: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.55rem 0.65rem 0.6rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      overflow: hidden;
+    }
+
+    /* ── Wheel takes remaining vertical space ──────────── */
+    .wheel-area {
+      flex: 1 1 0;
+      min-height: 0;
+      width: 100%;
+      container-type: size;
+      display: grid;
+      place-items: center;
+    }
+
+    .wheel-shell {
+      /* Fit largest square in available area */
+      width: min(100cqi, 100cqb);
+      height: min(100cqi, 100cqb);
+      position: relative;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: crosshair;
+      border-radius: 50%;
+      box-shadow:
+        0 0 0 1px var(--border),
+        0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Fallback when container queries unsupported */
+    @supports not (width: 1cqi) {
+      .wheel-shell {
+        width: min(100%, 52dvh, 360px);
+        height: min(100%, 52dvh, 360px);
+        aspect-ratio: 1;
+      }
+    }
+
+    .wheel-shell canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      border-radius: 50%;
+    }
+
+    #wheelUI { z-index: 1; outline: none; }
+
+    /* ── Anchors ───────────────────────────────────────── */
+    .anchors {
+      display: flex;
+      justify-content: center;
+      gap: 0.45rem;
+      flex-shrink: 0;
+    }
+
+    .anchor {
+      position: relative;
+      width: 2.35rem;
+      height: 2.35rem;
+      padding: 0;
+      border-radius: 8px;
+      border: 2px solid var(--border);
+      background-color: var(--check-a);
+      background-image:
+        linear-gradient(45deg, var(--check-b) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--check-b) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--check-b) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--check-b) 75%);
+      background-size: 8px 8px;
+      background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.1s ease;
+    }
+
+    .anchor:hover { border-color: #4a5266; }
+    .anchor:active { transform: scale(0.96); }
+
+    .anchor.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(124, 156, 255, 0.28);
+    }
+
+    .anchor .fill {
+      position: absolute;
+      inset: 0;
+      border-radius: 6px;
+      background: var(--c, transparent);
+      pointer-events: none;
+    }
+
+    .anchor .clear {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      width: 1rem;
+      height: 1rem;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 50%;
+      background: #2a2f3c;
+      color: var(--muted);
+      font-size: 0.65rem;
+      line-height: 1;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 2;
+    }
+
+    .anchor.has-color .clear { display: flex; }
+    .anchor .clear:hover {
+      background: #3a4155;
+      color: var(--text);
+    }
+
+    /* ── Value row: mode toggle + single field ─────────── */
+    .value-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      align-items: stretch;
+      flex-shrink: 0;
+      min-width: 0;
+    }
+
+    .mode-toggle {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .mode-toggle button {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.62rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 0 0.42rem;
+      min-height: 1.85rem;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .mode-toggle button + button {
+      border-left: 1px solid var(--border);
+    }
+
+    .mode-toggle button.active {
+      background: #252a38;
+      color: var(--text);
+    }
+
+    .mode-toggle button:hover:not(.active) {
+      color: var(--text);
+    }
+
+    #valueInput {
+      flex: 1 1 9rem;
+      width: auto;
+      min-width: 0;
+      font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Consolas, monospace;
+      font-size: 0.78rem;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.28rem 0.5rem;
+      outline: none;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #valueInput:focus { border-color: var(--accent); }
+    #valueInput.invalid { border-color: #c07070; }
+
+    /* ── Sliders ───────────────────────────────────────── */
+    .sliders {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      flex-shrink: 0;
+      min-height: 0;
+    }
+
+    .slider-group {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.2rem 0.5rem 0.28rem;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1.1rem 1fr 2.9rem;
+      align-items: center;
+      gap: 0.35rem;
+      min-height: 1.55rem;
+    }
+
+    .row label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .row input[type="number"] {
+      width: 100%;
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 0.7rem;
+      text-align: right;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 0.15rem 0.25rem;
+      outline: none;
+      -moz-appearance: textfield;
+    }
+
+    .row input[type="number"]::-webkit-outer-spin-button,
+    .row input[type="number"]::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .row input[type="number"]:focus { border-color: var(--accent); }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: var(--ctrl-h);
+      border-radius: 999px;
+      background: #333;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: var(--thumb);
+      height: var(--thumb);
+      border-radius: 50%;
+      background: #fff;
+      border: 2px solid var(--bg);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: var(--thumb);
+      height: var(--thumb);
+      border-radius: 50%;
+      background: #fff;
+      border: 2px solid var(--bg);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Extra-tight on short viewports */
+    @media (max-height: 700px) {
+      .card { padding: 0.4rem 0.5rem 0.45rem; gap: 0.35rem; }
+      .slider-group { padding: 0.1rem 0.4rem 0.15rem; }
+      .row { min-height: 1.35rem; }
+      .anchor { width: 2.1rem; height: 2.1rem; }
+      :root { --ctrl-h: 8px; --thumb: 14px; }
+    }
+
+    @media (max-height: 580px) {
+      .card { gap: 0.28rem; padding: 0.3rem 0.4rem; }
+      .sliders { gap: 0.25rem; }
+      .row { grid-template-columns: 0.95rem 1fr 2.5rem; gap: 0.25rem; min-height: 1.2rem; }
+      .row label { font-size: 0.65rem; }
+      .row input[type="number"] { font-size: 0.65rem; padding: 0.1rem 0.2rem; }
+      #valueInput { font-size: 0.72rem; min-height: 1.65rem; }
+      .mode-toggle button { font-size: 0.58rem; padding: 0 0.32rem; min-height: 1.65rem; }
+      .anchor { width: 1.85rem; height: 1.85rem; border-radius: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="card">
+      <div class="wheel-area" id="wheelArea">
+        <div class="wheel-shell" id="wheelShell" aria-label="Hue wheel and saturation-luminosity square">
+          <canvas id="wheelBase" width="360" height="360" aria-hidden="true"></canvas>
+          <canvas id="wheelUI" width="360" height="360" tabindex="0" aria-label="Color picker"></canvas>
+        </div>
+      </div>
+
+      <div class="anchors" id="anchors" role="listbox" aria-label="Anchor colors"></div>
+
+      <div class="value-row">
+        <div class="mode-toggle" role="group" aria-label="Color format">
+          <button type="button" data-mode="hex" class="active">Hex</button>
+          <button type="button" data-mode="hsl">HSL</button>
+          <button type="button" data-mode="rgb">RGB</button>
+          <button type="button" data-mode="oklch">OKLCH</button>
+        </div>
+        <input
+          id="valueInput"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="Color value"
+          title="Edit and press Enter · click to select · Ctrl/Cmd+C copies"
+        />
+      </div>
+
+      <div class="sliders">
+        <section class="slider-group" aria-label="HSL">
+          <div class="row">
+            <label for="hRange">H</label>
+            <input type="range" id="hRange" min="0" max="360" step="0.1" value="210" />
+            <input type="number" id="hNum" min="0" max="360" step="0.1" value="210" />
+          </div>
+          <div class="row">
+            <label for="sRange">S</label>
+            <input type="range" id="sRange" min="0" max="100" step="0.1" value="70" />
+            <input type="number" id="sNum" min="0" max="100" step="0.1" value="70" />
+          </div>
+          <div class="row">
+            <label for="lRange">L</label>
+            <input type="range" id="lRange" min="0" max="100" step="0.1" value="50" />
+            <input type="number" id="lNum" min="0" max="100" step="0.1" value="50" />
+          </div>
+        </section>
+
+        <section class="slider-group" aria-label="OKLCH CHL">
+          <div class="row">
+            <label for="cRange">C</label>
+            <input type="range" id="cRange" min="0" max="0.4" step="0.001" value="0.14" />
+            <input type="number" id="cNum" min="0" max="0.4" step="0.001" value="0.14" />
+          </div>
+          <div class="row">
+            <label for="chRange">H</label>
+            <input type="range" id="chRange" min="0" max="360" step="0.1" value="250" />
+            <input type="number" id="chNum" min="0" max="360" step="0.1" value="250" />
+          </div>
+          <div class="row">
+            <label for="clRange">L</label>
+            <input type="range" id="clRange" min="0" max="1" step="0.001" value="0.63" />
+            <input type="number" id="clNum" min="0" max="1" step="0.001" value="0.63" />
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import {
+      converter,
+      formatHex,
+      parse,
+    } from "https://cdn.jsdelivr.net/npm/culori@4.0.1/+esm";
+
+    // ── Color converters ──────────────────────────────────────────────
+    const toRgb = converter("rgb");
+    const toOklch = converter("oklch");
+    const toHsl = converter("hsl");
+
+    // ── DOM ───────────────────────────────────────────────────────────
+    const wheelArea = document.getElementById("wheelArea");
+    const shell = document.getElementById("wheelShell");
+    const base = document.getElementById("wheelBase");
+    const ui = document.getElementById("wheelUI");
+    const ctx = base.getContext("2d", { alpha: false });
+    const ctxUI = ui.getContext("2d");
+    const anchorsEl = document.getElementById("anchors");
+    const valueInput = document.getElementById("valueInput");
+    const modeButtons = [...document.querySelectorAll(".mode-toggle [data-mode]")];
+
+    const hRange = document.getElementById("hRange");
+    const sRange = document.getElementById("sRange");
+    const lRange = document.getElementById("lRange");
+    const hNum = document.getElementById("hNum");
+    const sNum = document.getElementById("sNum");
+    const lNum = document.getElementById("lNum");
+
+    const cRange = document.getElementById("cRange");
+    const chRange = document.getElementById("chRange");
+    const clRange = document.getElementById("clRange");
+    const cNum = document.getElementById("cNum");
+    const chNum = document.getElementById("chNum");
+    const clNum = document.getElementById("clNum");
+
+    // ── State ─────────────────────────────────────────────────────────
+    /** Working picker color (HSL geometry). */
+    const state = { h: 210, s: 70, l: 50 };
+
+    /**
+     * Anchor slots for future palette generation.
+     * null = empty / transparent. Filled slots store HSL.
+     * @type {({ h: number, s: number, l: number } | null)[]}
+     */
+    const ANCHOR_COUNT = 3;
+    const anchors = Array.from({ length: ANCHOR_COUNT }, () => null);
+    let activeAnchor = 0;
+    /** @type {'hex' | 'hsl' | 'rgb' | 'oklch'} */
+    let valueMode = "hex";
+
+    let syncing = false;
+
+    // Geometry (CSS pixels; scaled by dpr on canvas)
+    let size = 360;
+    let dpr = 1;
+    let ringThickness = 24;
+    let wheelRadius = 0;
+    let innerR = 0;
+    let outerR = 0;
+    let box = { x: 0, y: 0, w: 0, h: 0 };
+
+    /** @type {'ring' | 'box' | null} */
+    let active = null;
+    let pointerId = null;
+    let raf = 0;
+    let needsSquare = true;
+    let needsUI = true;
+    let ringHue = -1;
+
+    // ── Math helpers ──────────────────────────────────────────────────
+    const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+    const wrapHue = (h) => ((h % 360) + 360) % 360;
+
+    function hslCss(h, s, l) {
+      return `hsl(${h} ${s}% ${l}%)`;
+    }
+
+    function stateToHslObj() {
+      return { mode: "hsl", h: state.h, s: state.s / 100, l: state.l / 100 };
+    }
+
+    function hslToOklch(h, s, l) {
+      const o = toOklch({ mode: "hsl", h, s: s / 100, l: l / 100 });
+      if (!o) return { l: 0, c: 0, h: 0 };
+      return {
+        l: o.l ?? 0,
+        c: o.c ?? 0,
+        h: o.h == null || Number.isNaN(o.h) ? 0 : wrapHue(o.h),
+      };
+    }
+
+    function oklchToHsl(L, C, H) {
+      const hsl = toHsl({ mode: "oklch", l: L, c: C, h: H });
+      if (!hsl) return { h: 0, s: 0, l: 0 };
+      return {
+        h: hsl.h == null || Number.isNaN(hsl.h) ? 0 : wrapHue(hsl.h),
+        s: clamp((hsl.s ?? 0) * 100, 0, 100),
+        l: clamp((hsl.l ?? 0) * 100, 0, 100),
+      };
+    }
+
+    function fmt(n, digits) {
+      const s = Number(n).toFixed(digits);
+      return s.replace(/\.?0+$/, "") || "0";
+    }
+
+    function round(n, d) {
+      const p = 10 ** d;
+      return Math.round(n * p) / p;
+    }
+
+    function hexFromState() {
+      try {
+        return (formatHex(stateToHslObj()) || "#000000").toUpperCase();
+      } catch {
+        return "#000000";
+      }
+    }
+
+    function formatValue() {
+      const hsl = stateToHslObj();
+      if (valueMode === "hex") return hexFromState();
+      if (valueMode === "hsl") {
+        return `hsl(${fmt(state.h, 1)} ${fmt(state.s, 1)}% ${fmt(state.l, 1)}%)`;
+      }
+      if (valueMode === "rgb") {
+        const rgb = toRgb(hsl);
+        if (!rgb) return "rgb(0, 0, 0)";
+        const r = Math.round(clamp(rgb.r, 0, 1) * 255);
+        const g = Math.round(clamp(rgb.g, 0, 1) * 255);
+        const b = Math.round(clamp(rgb.b, 0, 1) * 255);
+        return `rgb(${r}, ${g}, ${b})`;
+      }
+      // oklch
+      const o = hslToOklch(state.h, state.s, state.l);
+      return `oklch(${fmt(o.l, 3)} ${fmt(o.c, 4)} ${fmt(o.h, 1)})`;
+    }
+
+    function applyParsedColor(color) {
+      const hsl = toHsl(color);
+      if (!hsl) return false;
+      setFromHsl(
+        hsl.h == null || Number.isNaN(hsl.h) ? 0 : wrapHue(hsl.h),
+        clamp((hsl.s ?? 0) * 100, 0, 100),
+        clamp((hsl.l ?? 0) * 100, 0, 100),
+        true
+      );
+      return true;
+    }
+
+    function parseValue(raw) {
+      let t = String(raw).trim();
+      if (!t) return false;
+
+      // Bare hex
+      if (/^#?[0-9a-fA-F]{3,8}$/.test(t)) {
+        if (t[0] !== "#") t = "#" + t;
+      }
+
+      // Allow "r g b" / "h s l" / "L C H" numeric triples in active mode
+      if (/^[\d.%,\s]+$/.test(t) && !t.includes("(")) {
+        const parts = t.split(/[\s,]+/).filter(Boolean).map((p) => parseFloat(p));
+        if (parts.length >= 3 && parts.every((n) => !Number.isNaN(n))) {
+          if (valueMode === "rgb") {
+            return applyParsedColor({
+              mode: "rgb",
+              r: parts[0] / 255,
+              g: parts[1] / 255,
+              b: parts[2] / 255,
+            });
+          }
+          if (valueMode === "hsl") {
+            return applyParsedColor({
+              mode: "hsl",
+              h: parts[0],
+              s: parts[1] > 1 ? parts[1] / 100 : parts[1],
+              l: parts[2] > 1 ? parts[2] / 100 : parts[2],
+            });
+          }
+          if (valueMode === "oklch") {
+            return applyParsedColor({
+              mode: "oklch",
+              l: parts[0] > 1 ? parts[0] / 100 : parts[0],
+              c: parts[1],
+              h: parts[2],
+            });
+          }
+        }
+      }
+
+      const color = parse(t);
+      if (!color) return false;
+      return applyParsedColor(color);
+    }
+
+    // ── Anchors UI ────────────────────────────────────────────────────
+    function renderAnchors() {
+      anchorsEl.replaceChildren();
+      for (let i = 0; i < ANCHOR_COUNT; i++) {
+        const slot = document.createElement("button");
+        slot.type = "button";
+        slot.className = "anchor";
+        slot.setAttribute("role", "option");
+        slot.setAttribute("aria-label", `Anchor ${i + 1}`);
+        slot.dataset.index = String(i);
+        if (i === activeAnchor) slot.classList.add("active");
+
+        const fill = document.createElement("span");
+        fill.className = "fill";
+        const a = anchors[i];
+        if (a) {
+          slot.classList.add("has-color");
+          fill.style.setProperty("--c", hslCss(a.h, a.s, a.l));
+        }
+        slot.appendChild(fill);
+
+        const clear = document.createElement("button");
+        clear.type = "button";
+        clear.className = "clear";
+        clear.setAttribute("aria-label", `Clear anchor ${i + 1}`);
+        clear.textContent = "×";
+        clear.addEventListener("click", (e) => {
+          e.stopPropagation();
+          clearAnchor(i);
+        });
+        slot.appendChild(clear);
+
+        slot.addEventListener("click", () => selectAnchor(i));
+        anchorsEl.appendChild(slot);
+      }
+    }
+
+    function selectAnchor(i) {
+      activeAnchor = i;
+      const a = anchors[i];
+      if (a) {
+        // Load stored color into picker
+        state.h = a.h;
+        state.s = a.s;
+        state.l = a.l;
+        scheduleDraw(true);
+        publish({ skipAnchorWrite: true });
+      } else {
+        // Empty: keep current picker color; first edit fills this slot
+        renderAnchors();
+      }
+    }
+
+    function writeActiveAnchor() {
+      anchors[activeAnchor] = { h: state.h, s: state.s, l: state.l };
+      renderAnchors();
+    }
+
+    function clearAnchor(i) {
+      anchors[i] = null;
+      renderAnchors();
+    }
+
+    // ── Geometry layout ───────────────────────────────────────────────
+    function layout() {
+      // Prefer measured shell size; fallback sizes shell if CQ unavailable
+      let rect = shell.getBoundingClientRect();
+      if (rect.width < 8 || rect.height < 8) {
+        const area = wheelArea.getBoundingClientRect();
+        const side = Math.max(80, Math.floor(Math.min(area.width, area.height)));
+        shell.style.width = side + "px";
+        shell.style.height = side + "px";
+        rect = shell.getBoundingClientRect();
+      } else {
+        // Clear inline size so CQ can drive layout when supported
+        if (CSS.supports?.("width", "1cqi")) {
+          shell.style.width = "";
+          shell.style.height = "";
+          rect = shell.getBoundingClientRect();
+        }
+      }
+
+      size = Math.max(1, Math.round(Math.min(rect.width, rect.height)));
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const px = Math.round(size * dpr);
+
+      if (base.width !== px || base.height !== px) {
+        base.width = px;
+        base.height = px;
+        ui.width = px;
+        ui.height = px;
+      }
+
+      ringThickness = size / 15;
+      wheelRadius = size / 2 - ringThickness / 2;
+      innerR = wheelRadius - ringThickness / 2;
+      outerR = wheelRadius + ringThickness / 2;
+
+      const side = (2 * (wheelRadius - ringThickness / 2)) / Math.SQRT2 - 2;
+      box.w = side;
+      box.h = side;
+      box.x = (size - side) / 2;
+      box.y = (size - side) / 2;
+
+      needsSquare = true;
+      needsUI = true;
+      ringHue = -1;
+      scheduleDraw(true);
+    }
+
+    // ── Drawing ───────────────────────────────────────────────────────
+    function scheduleDraw(full = false) {
+      if (full) needsSquare = true;
+      needsUI = true;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        draw();
+      });
+    }
+
+    function draw() {
+      if (needsSquare || ringHue !== state.h) {
+        drawBase();
+        needsSquare = false;
+        ringHue = state.h;
+      }
+      if (needsUI) {
+        drawUI();
+        needsUI = false;
+      }
+    }
+
+    function drawBase() {
+      const s = dpr;
+      ctx.setTransform(s, 0, 0, s, 0, 0);
+      ctx.fillStyle = "#1a1d26";
+      ctx.fillRect(0, 0, size, size);
+
+      const cx = size / 2;
+      const cy = size / 2;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2, true);
+      ctx.closePath();
+      ctx.clip();
+
+      if (typeof ctx.createConicGradient === "function") {
+        const g = ctx.createConicGradient(0, cx, cy);
+        const steps = 12;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const hue = wrapHue(360 * (1 - t));
+          g.addColorStop(t, `hsl(${hue} 100% 50%)`);
+        }
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, size, size);
+      } else {
+        const segs = 48;
+        ctx.lineWidth = ringThickness + 1;
+        for (let i = 0; i < segs; i++) {
+          const a0 = (i / segs) * Math.PI * 2;
+          const a1 = ((i + 1) / segs) * Math.PI * 2 + 0.01;
+          const hue = wrapHue((-i / segs) * 360);
+          ctx.strokeStyle = `hsl(${hue} 100% 50%)`;
+          ctx.beginPath();
+          ctx.arc(cx, cy, wheelRadius, a0, a1);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(0,0,0,0.35)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(0,0,0,0.45)";
+      ctx.stroke();
+
+      const { x: bx, y: by, w: bw, h: bh } = box;
+      const hue = state.h;
+      const rowStep = Math.max(1, 1 / dpr);
+
+      for (let row = 0; row < bh; row += rowStep) {
+        const sat = (row / bh) * 100;
+        const grad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+        grad.addColorStop(0, hslCss(hue, sat, 0));
+        grad.addColorStop(0.5, hslCss(hue, sat, 50));
+        grad.addColorStop(1, hslCss(hue, sat, 100));
+        ctx.fillStyle = grad;
+        ctx.fillRect(bx, by + row, bw, rowStep + 0.5);
+      }
+
+      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+    }
+
+    function boxSelectorPos() {
+      return {
+        x: box.x + (state.l / 100) * box.w,
+        y: box.y + (state.s / 100) * box.h,
+      };
+    }
+
+    function ringSelectorPos() {
+      const rad = (state.h * Math.PI) / 180;
+      return {
+        x: size / 2 + wheelRadius * Math.cos(rad),
+        y: size / 2 - wheelRadius * Math.sin(rad),
+      };
+    }
+
+    function drawUI() {
+      const s = dpr;
+      ctxUI.setTransform(s, 0, 0, s, 0, 0);
+      ctxUI.clearRect(0, 0, size, size);
+
+      const ring = ringSelectorPos();
+      const boxSel = boxSelectorPos();
+      const r = Math.max(7, size / 30);
+      const lw = Math.max(1.25, ringThickness / 12);
+
+      for (const p of [ring, boxSel]) {
+        ctxUI.beginPath();
+        ctxUI.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctxUI.strokeStyle = "#1a1a1a";
+        ctxUI.lineWidth = lw + 1.5;
+        ctxUI.stroke();
+
+        ctxUI.beginPath();
+        ctxUI.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctxUI.strokeStyle = "#ffffff";
+        ctxUI.lineWidth = lw;
+        ctxUI.stroke();
+      }
+    }
+
+    // ── Pointer → color ───────────────────────────────────────────────
+    function localXY(clientX, clientY) {
+      const rect = ui.getBoundingClientRect();
+      return {
+        x: ((clientX - rect.left) / rect.width) * size,
+        y: ((clientY - rect.top) / rect.height) * size,
+      };
+    }
+
+    function hitTest(x, y) {
+      const dx = x - size / 2;
+      const dy = y - size / 2;
+      const dist = Math.hypot(dx, dy);
+      if (dist >= innerR - 2 && dist <= outerR + 2) return "ring";
+      if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) return "box";
+      return null;
+    }
+
+    function applyRing(x, y) {
+      const dx = x - size / 2;
+      const dy = y - size / 2;
+      let h = (Math.atan2(-dy, dx) * 180) / Math.PI;
+      if (h < 0) h += 360;
+      state.h = h;
+      scheduleDraw(true);
+      publish();
+    }
+
+    function applyBox(x, y) {
+      const lx = clamp(x, box.x, box.x + box.w);
+      const ly = clamp(y, box.y, box.y + box.h);
+      state.l = ((lx - box.x) / box.w) * 100;
+      state.s = ((ly - box.y) / box.h) * 100;
+      scheduleDraw(false);
+      publish();
+    }
+
+    function onPointerDown(e) {
+      e.preventDefault();
+      ui.setPointerCapture?.(e.pointerId);
+      pointerId = e.pointerId;
+      const { x, y } = localXY(e.clientX, e.clientY);
+      active = hitTest(x, y);
+      if (active === "ring") applyRing(x, y);
+      else if (active === "box") applyBox(x, y);
+    }
+
+    function onPointerMove(e) {
+      if (pointerId == null || e.pointerId !== pointerId || !active) return;
+      e.preventDefault();
+      const { x, y } = localXY(e.clientX, e.clientY);
+      if (active === "ring") applyRing(x, y);
+      else if (active === "box") applyBox(x, y);
+    }
+
+    function onPointerUp(e) {
+      if (pointerId != null && e.pointerId === pointerId) {
+        pointerId = null;
+        active = null;
+      }
+    }
+
+    ui.addEventListener("pointerdown", onPointerDown);
+    ui.addEventListener("pointermove", onPointerMove);
+    ui.addEventListener("pointerup", onPointerUp);
+    ui.addEventListener("pointercancel", onPointerUp);
+    ui.addEventListener("lostpointercapture", onPointerUp);
+
+    // ── Publish UI from state ─────────────────────────────────────────
+    function publish(opts = {}) {
+      const { skipAnchorWrite = false } = opts;
+      const oklch = hslToOklch(state.h, state.s, state.l);
+
+      // Live-write into the active anchor whenever the user changes color.
+      // Boot / pure selection of a filled slot can skip.
+      if (!skipAnchorWrite) writeActiveAnchor();
+
+      if (document.activeElement !== valueInput) {
+        valueInput.value = formatValue();
+        valueInput.classList.remove("invalid");
+      }
+
+      syncing = true;
+      hRange.value = String(round(state.h, 2));
+      sRange.value = String(round(state.s, 2));
+      lRange.value = String(round(state.l, 2));
+      if (document.activeElement !== hNum) hNum.value = String(round(state.h, 2));
+      if (document.activeElement !== sNum) sNum.value = String(round(state.s, 2));
+      if (document.activeElement !== lNum) lNum.value = String(round(state.l, 2));
+
+      const C = clamp(oklch.c, 0, 0.4);
+      const H = oklch.h;
+      const L = clamp(oklch.l, 0, 1);
+      cRange.value = String(round(C, 4));
+      chRange.value = String(round(H, 2));
+      clRange.value = String(round(L, 4));
+      if (document.activeElement !== cNum) cNum.value = String(round(C, 4));
+      if (document.activeElement !== chNum) chNum.value = String(round(H, 2));
+      if (document.activeElement !== clNum) clNum.value = String(round(L, 4));
+
+      paintSliderTracks(oklch);
+      syncing = false;
+    }
+
+    function paintSliderTracks(oklch) {
+      const h = state.h;
+      const s = state.s;
+      const l = state.l;
+
+      hRange.style.background =
+        "linear-gradient(90deg," +
+        Array.from({ length: 13 }, (_, i) => `hsl(${(i / 12) * 360} 100% 50%)`).join(",") +
+        ")";
+
+      sRange.style.background =
+        `linear-gradient(90deg, ${hslCss(h, 0, l)}, ${hslCss(h, 100, l)})`;
+
+      lRange.style.background =
+        `linear-gradient(90deg, ${hslCss(h, s, 0)}, ${hslCss(h, s, 50)}, ${hslCss(h, s, 100)})`;
+
+      const oH = oklch.h;
+      const oL = oklch.l;
+      cRange.style.background =
+        `linear-gradient(90deg, oklch(${oL} 0 ${oH}), oklch(${oL} 0.4 ${oH}))`;
+
+      const cMid = Math.max(0.08, Math.min(oklch.c, 0.2));
+      chRange.style.background =
+        "linear-gradient(90deg," +
+        Array.from({ length: 13 }, (_, i) => `oklch(${oL} ${cMid} ${(i / 12) * 360})`).join(",") +
+        ")";
+
+      clRange.style.background =
+        `linear-gradient(90deg, oklch(0 ${oklch.c} ${oH}), oklch(0.5 ${oklch.c} ${oH}), oklch(1 ${oklch.c} ${oH}))`;
+    }
+
+    // ── Setters ───────────────────────────────────────────────────────
+    function setFromHsl(h, s, l, redrawSquare) {
+      state.h = wrapHue(h);
+      state.s = clamp(s, 0, 100);
+      state.l = clamp(l, 0, 100);
+      scheduleDraw(redrawSquare);
+      publish();
+    }
+
+    function setFromOklch(C, H, L) {
+      C = clamp(C, 0, 0.4);
+      H = wrapHue(H);
+      L = clamp(L, 0, 1);
+      const hsl = oklchToHsl(L, C, H);
+      setFromHsl(hsl.h, hsl.s, hsl.l, true);
+    }
+
+    function bindPair(rangeEl, numEl, onChange) {
+      const fire = (el) => {
+        if (syncing) return;
+        onChange(Number(el.value));
+      };
+      rangeEl.addEventListener("input", () => fire(rangeEl));
+      numEl.addEventListener("input", () => fire(numEl));
+      numEl.addEventListener("change", () => fire(numEl));
+    }
+
+    bindPair(hRange, hNum, (v) => setFromHsl(v, state.s, state.l, true));
+    bindPair(sRange, sNum, (v) => setFromHsl(state.h, v, state.l, false));
+    bindPair(lRange, lNum, (v) => setFromHsl(state.h, state.s, v, false));
+
+    bindPair(cRange, cNum, (v) => {
+      const o = hslToOklch(state.h, state.s, state.l);
+      setFromOklch(v, o.h, o.l);
+    });
+    bindPair(chRange, chNum, (v) => {
+      const o = hslToOklch(state.h, state.s, state.l);
+      setFromOklch(o.c, v, o.l);
+    });
+    bindPair(clRange, clNum, (v) => {
+      const o = hslToOklch(state.h, state.s, state.l);
+      setFromOklch(o.c, o.h, v);
+    });
+
+    // ── Value field + mode ────────────────────────────────────────────
+    function setMode(mode) {
+      valueMode = mode;
+      modeButtons.forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+      if (document.activeElement !== valueInput) {
+        valueInput.value = formatValue();
+        valueInput.classList.remove("invalid");
+      }
+    }
+
+    modeButtons.forEach((btn) => {
+      btn.addEventListener("click", () => setMode(btn.dataset.mode));
+    });
+
+    function commitValueInput() {
+      const ok = parseValue(valueInput.value);
+      valueInput.classList.toggle("invalid", !ok);
+      if (ok) {
+        valueInput.value = formatValue();
+        valueInput.classList.remove("invalid");
+      }
+    }
+
+    valueInput.addEventListener("change", commitValueInput);
+    valueInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitValueInput();
+        valueInput.select();
+      }
+    });
+    valueInput.addEventListener("focus", () => valueInput.select());
+
+    // ── Keyboard nudge on wheel ───────────────────────────────────────
+    ui.addEventListener("keydown", (e) => {
+      const step = e.shiftKey ? 5 : 1;
+      let handled = true;
+      switch (e.key) {
+        case "ArrowLeft":
+          setFromHsl(state.h, state.s, state.l - step, false);
+          break;
+        case "ArrowRight":
+          setFromHsl(state.h, state.s, state.l + step, false);
+          break;
+        case "ArrowUp":
+          setFromHsl(state.h, state.s - step, state.l, false);
+          break;
+        case "ArrowDown":
+          setFromHsl(state.h, state.s + step, state.l, false);
+          break;
+        case "[":
+          setFromHsl(state.h - step, state.s, state.l, true);
+          break;
+        case "]":
+          setFromHsl(state.h + step, state.s, state.l, true);
+          break;
+        default:
+          handled = false;
+      }
+      if (handled) e.preventDefault();
+    });
+
+    // Expose anchors for later palette modules / console debugging
+    window.colorTools = {
+      getAnchors: () => anchors.map((a) => (a ? { ...a } : null)),
+      getActiveAnchor: () => activeAnchor,
+      getState: () => ({ ...state }),
+    };
+
+    // ── Resize ────────────────────────────────────────────────────────
+    const ro = new ResizeObserver(() => layout());
+    ro.observe(wheelArea);
+    ro.observe(shell);
+    window.addEventListener("orientationchange", () => setTimeout(layout, 120));
+    window.addEventListener("resize", () => layout());
+
+    // ── Boot ──────────────────────────────────────────────────────────
+    renderAnchors();
+    layout();
+    // Don't auto-fill anchors until the user actually picks/adjusts
+    publish({ skipAnchorWrite: true });
+    valueInput.value = formatValue();
+  </script>
+</body>
+</html>
